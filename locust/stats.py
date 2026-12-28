@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import signal
 import sys
 import time
@@ -707,6 +708,9 @@ class StatsEntry:
         }
 
 
+_OBJECT_ADDRESS_RE = re.compile(r"(object at )0x[0-9a-fA-F]+(?=>)")
+
+
 class StatsError:
     def __init__(
         self,
@@ -726,20 +730,8 @@ class StatsError:
 
     @classmethod
     def parse_error(cls, error: Exception | str | None) -> str:
-        if isinstance(error, str):
-            string_error = error
-        else:
-            string_error = repr(error)
-        target = "object at 0x"
-        target_index = string_error.find(target)
-        if target_index < 0:
-            return string_error
-        start = target_index + len(target) - 2
-        end = string_error.find(">", start)
-        if end < 0:
-            return string_error
-        hex_address = string_error[start:end]
-        return string_error.replace(hex_address, "0x....")
+        string_error = error if isinstance(error, str) else repr(error)
+        return _OBJECT_ADDRESS_RE.sub(r"\g<1>0x....", string_error)
 
     @classmethod
     def create_key(cls, method: str, name: str, error: Exception | str | None) -> str:
@@ -756,7 +748,7 @@ class StatsError:
     def to_name(self) -> str:
         error = self.error
         if isinstance(error, str):  # in distributed mode, all errors have been converted to strings
-            if error.startswith("CatchResponseError("):
+            if error.startswith("CatchResponseError(") and error.endswith(")"):
                 # unwrap CatchResponseErrors
                 length = len("CatchResponseError(")
                 unwrapped_error = error[length:-1]
@@ -773,7 +765,7 @@ class StatsError:
         else:  # in standalone mode, errors are still objects
             if isinstance(error, CatchResponseError):
                 # unwrap CatchResponseErrors
-                unwrapped_error = error.args[0]
+                unwrapped_error = str(error)
             else:
                 unwrapped_error = repr(error)
 

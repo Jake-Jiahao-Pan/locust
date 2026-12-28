@@ -402,8 +402,22 @@ class TestRequestStats(unittest.TestCase):
         class Dummy:
             pass
 
-        self.stats.log_error("GET", "/", Exception(f"Error caused by {Dummy()!r}"))
+        d1, d2 = Dummy(), Dummy()
+        self.stats.log_error("GET", "/", Exception(f"Error caused by {d1!r} and {d2!r}"))
+        d3, d4 = Dummy(), Dummy()
+        self.stats.log_error("GET", "/", Exception(f"Error caused by {d3!r} and {d4!r}"))
         self.assertEqual(1, len(self.stats.errors))
+        self.assertEqual(2, list(self.stats.errors.values())[0].occurrences)
+
+        # Preserve hex literals outside `object at 0x...>` and unclosed address text
+        self.assertEqual(
+            "id=0x1234 in <Dummy object at 0x....> and <Dummy object at 0x....>",
+            StatsError.parse_error("id=0x1234 in <Dummy object at 0x1234> and <Dummy object at 0x5678>"),
+        )
+        self.assertEqual(
+            "object at 0x1234 failed: a > b",
+            StatsError.parse_error("object at 0x1234 failed: a > b"),
+        )
 
     def test_error_first_seen_and_last_seen(self):
         self.stats = RequestStats()
@@ -452,6 +466,14 @@ class TestRequestStats(unittest.TestCase):
             from_worker = StatsError.unserialize(error.serialize())
             self.assertEqual(f"GET /x: {message}", error.to_name())
             self.assertEqual(f"GET /x: {message}", from_worker.to_name())
+
+        empty_error = StatsError("GET", "/x", CatchResponseError(), occurrences=1)
+        empty_from_worker = StatsError.unserialize(empty_error.serialize())
+        self.assertEqual("GET /x: ", empty_error.to_name())
+        self.assertEqual("GET /x: ", empty_from_worker.to_name())
+
+        truncated_str_error = StatsError("GET", "/x", "CatchResponseError(incomplete", occurrences=1)
+        self.assertEqual("GET /x: CatchResponseError(incomplete", truncated_str_error.to_name())
 
     def test_serialize_through_message(self):
         """
